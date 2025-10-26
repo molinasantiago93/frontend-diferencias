@@ -1,0 +1,78 @@
+--- /tmp/texar-frontend-temp/src/lib/n8n.ts	2025-10-26 21:31:28
++++ /Users/santiagomolina/Desktop/temos/frontend/src/lib/n8n.ts	2025-10-26 09:56:43
+@@ -127,39 +127,49 @@
+   }
+ 
+   async chat(request: ChatRequest, token?: string): Promise<ChatResponse> {
++    // Use local RAG API instead of n8n
+     try {
+-      const { data, error } = await supabase.functions.invoke('n8n-chat', {
+-        body: request,
+-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+-      });
++      const API_BASE = import.meta.env.VITE_API_URL || 'https://temosai-backend.onrender.com';
++      const RAG_API_URL = `${API_BASE}/api/ask`;
+ 
+-      if (error) {
+-        console.error('Edge function error:', error);
+-        
+-        // Try to extract more detailed error information
+-        let errorMessage = 'Chat service unavailable';
+-        
+-        if (error.message) {
+-          errorMessage = error.message;
+-        }
+-        
+-        // If the error is from n8n, provide more context
+-        if (error.message?.includes('non-2xx')) {
+-          errorMessage = 'The n8n workflow returned an error. Please check your n8n workflow configuration and ensure it is running correctly.';
+-        }
+-        
+-        throw new Error(errorMessage);
++      console.log('VITE_API_URL:', import.meta.env.VITE_API_URL);
++      console.log('Using RAG_API_URL:', RAG_API_URL);
++
++      // Get the last user message
++      const lastUserMessage = request.messages.filter(m => m.role === 'user').pop();
++      if (!lastUserMessage) {
++        throw new Error('No user message found');
+       }
+ 
+-      // Check if data contains an error
+-      if (data && typeof data === 'object' && 'error' in data) {
+-        console.error('N8n workflow error:', data.error);
+-        throw new Error(`N8n workflow error: ${data.error}`);
++      const response = await fetch(RAG_API_URL, {
++        method: 'POST',
++        headers: {
++          'Content-Type': 'application/json',
++        },
++        body: JSON.stringify({
++          question: lastUserMessage.content,
++          top_k: 20,  // Aumentado de 5 a 20 para considerar más documentos
++        }),
++      });
++
++      if (!response.ok) {
++        throw new Error(`RAG API error: ${response.statusText}`);
+       }
+ 
+-      return data as ChatResponse;
++      const data = await response.json();
++
++      // Transform RAG API response to ChatResponse format
++      return {
++        answer: data.answer,
++        citations: data.sources?.map((s: any) => ({
++          title: s.titulo,
++          snippet: s.fragmento || `${s.tipo} - ${s.fecha}`,
++          url: s.url,
++        })) || [],
++        confidence: 85,
++      };
+     } catch (err) {
+-      console.error('Error invoking n8n-chat edge function:', err);
++      console.error('Error calling RAG API:', err);
+       throw err;
+     }
+   }
